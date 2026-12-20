@@ -38,7 +38,7 @@ func UserChoice(first string, second string, options ...string) (string, error) 
 	if err != nil {
 		return "", fmt.Errorf("reading user input: %w", err)
 	}
-	input = strings.TrimSuffix(input, "\n")
+	input = strings.TrimSuffix(strings.TrimSuffix(input, "\n"), "\r")
 	switch strings.ToLower(input) {
 	case strings.ToLower(first):
 		return first, nil
@@ -72,7 +72,7 @@ func UserChoiceWithDefault(def string, second string, options ...string) (string
 	if err != nil {
 		return "", fmt.Errorf("reading user input: %w", err)
 	}
-	input = strings.TrimSuffix(input, "\n")
+	input = strings.TrimSuffix(strings.TrimSuffix(input, "\n"), "\r")
 	switch strings.ToLower(input) {
 	case "":
 		fallthrough
@@ -100,7 +100,7 @@ func UserConfirm(first string, second string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("reading user input: %w", err)
 	}
-	input = strings.TrimSuffix(input, "\n")
+	input = strings.TrimSuffix(strings.TrimSuffix(input, "\n"), "\r")
 	switch strings.ToLower(input) {
 	case strings.ToLower(first):
 		return true, nil
@@ -122,7 +122,7 @@ func UserConfirmWithDefault(def bool) (bool, error) {
 	if err != nil {
 		return def, fmt.Errorf("reading user input: %w", err)
 	}
-	input = strings.TrimSuffix(input, "\n")
+	input = strings.TrimSuffix(strings.TrimSuffix(input, "\n"), "\r")
 	switch strings.ToLower(input) {
 	case "":
 		return def, nil
