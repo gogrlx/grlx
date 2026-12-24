@@ -105,13 +105,28 @@ func (f File) append(ctx context.Context, test bool) (cook.Result, error) {
 			}, nil
 		}
 
-		appendFile, openErr := os.OpenFile(name, os.O_APPEND|os.O_WRONLY, 0o644)
+		appendFile, openErr := os.OpenFile(name, os.O_APPEND|os.O_RDWR, 0o644)
 		if openErr != nil {
 			return cook.Result{
 				Succeeded: false, Failed: true, Notes: notes,
 			}, fmt.Errorf("failed to open %s for appending: %w", name, openErr)
 		}
 		defer appendFile.Close()
+		info, statErr := appendFile.Stat()
+		if statErr != nil {
+			return cook.Result{Failed: true, Notes: notes}, statErr
+		}
+		if info.Size() > 0 {
+			var lastByte [1]byte
+			if _, readErr := appendFile.ReadAt(lastByte[:], info.Size()-1); readErr != nil {
+				return cook.Result{Failed: true, Notes: notes}, readErr
+			}
+			if lastByte[0] != '\n' {
+				if _, writeErr := appendFile.WriteString("\n"); writeErr != nil {
+					return cook.Result{Failed: true, Notes: notes}, writeErr
+				}
+			}
+		}
 		for _, line := range lines(missing.Bytes()) {
 			_, writeErr := appendFile.WriteString(line + "\n")
 			if writeErr != nil {

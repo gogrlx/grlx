@@ -228,3 +228,44 @@ func TestAppendLongLines(t *testing.T) {
 		})
 	}
 }
+
+func TestAppendPreservesLineBoundary(t *testing.T) {
+	for _, existing := range []string{"old", "old\r", "old\n", "old\r\n", ""} {
+		t.Run(fmt.Sprintf("existing_%q", existing), func(t *testing.T) {
+			name := filepath.Join(t.TempDir(), "file")
+			if err := os.WriteFile(name, []byte(existing), 0o640); err != nil {
+				t.Fatal(err)
+			}
+			file := File{params: map[string]interface{}{"name": name, "text": "new"}}
+			result, err := file.append(context.Background(), true)
+			if err != nil || !result.Succeeded || !result.Changed {
+				t.Fatalf("dry run: result=%+v err=%v", result, err)
+			}
+			contents, err := os.ReadFile(name)
+			if err != nil || string(contents) != existing {
+				t.Fatalf("dry run changed content: %q, err=%v", contents, err)
+			}
+			result, err = file.append(context.Background(), false)
+			if err != nil || !result.Succeeded || !result.Changed {
+				t.Fatalf("append: result=%+v err=%v", result, err)
+			}
+			want := existing
+			if want != "" && !strings.HasSuffix(want, "\n") {
+				want += "\n"
+			}
+			want += "new\n"
+			contents, err = os.ReadFile(name)
+			if err != nil || string(contents) != want {
+				t.Fatalf("contents=%q, want=%q, err=%v", contents, want, err)
+			}
+			result, err = file.append(context.Background(), false)
+			if err != nil || !result.Succeeded || result.Changed {
+				t.Fatalf("second append: result=%+v err=%v", result, err)
+			}
+			info, err := os.Stat(name)
+			if err != nil || info.Mode().Perm() != 0o640 {
+				t.Fatalf("file permissions changed: info=%v err=%v", info, err)
+			}
+		})
+	}
+}
