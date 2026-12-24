@@ -216,7 +216,6 @@ func TestLoggerMethodsUseGlobalLogger(t *testing.T) {
 	})
 }
 
-
 func TestCharmAdapterPanicLogsAndPanics(t *testing.T) {
 	tests := []struct {
 		name string
