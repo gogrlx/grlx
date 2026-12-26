@@ -1,13 +1,16 @@
 package serve
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"sync"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 	"github.com/nats-io/nats.go"
 
 	"github.com/gogrlx/grlx/v2/internal/api/client"
@@ -51,18 +54,15 @@ const (
 	pongWait      = 60 * time.Second
 	pingPeriod    = 54 * time.Second
 	sendBufSize   = 256
+	readLimit     = 512
 )
 
 var (
 	hub     *logHub
 	hubOnce sync.Once
 
-	upgrader = websocket.Upgrader{
-		ReadBufferSize:  1024,
-		WriteBufferSize: 1024,
-		CheckOrigin: func(_ *http.Request) bool {
-			return true // local server; all origins allowed
-		},
+	acceptOptions = &websocket.AcceptOptions{
+		InsecureSkipVerify: true, // local server; all origins allowed
 	}
 
 	// levelOrder maps log levels to numeric severity for filtering.
@@ -294,11 +294,12 @@ func HandleLogStream(w http.ResponseWriter, r *http.Request) {
 // This is used for testing without the global singleton.
 func handleLogStreamWithHub(h *logHub) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		conn, err := upgrader.Upgrade(w, r, nil)
+		conn, err := websocket.Accept(w, r, acceptOptions)
 		if err != nil {
 			log.Errorf("logstream: websocket upgrade failed: %v", err)
 			return
 		}
+		conn.SetReadLimit(readLimit)
 
 		level := r.URL.Query().Get("level")
 		source := r.URL.Query().Get("source")
@@ -312,8 +313,12 @@ func handleLogStreamWithHub(h *logHub) http.HandlerFunc {
 
 		h.register(c)
 
-		go c.writePump()
-		go c.readPump(h)
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+
+		go c.writePump(ctx)
+		c.readPump(ctx, h)
+		cancel()
 	}
 }
 
@@ -340,32 +345,35 @@ func handleRecentLogsWithHub(h *logHub) http.HandlerFunc {
 	}
 }
 
-// writePump writes log entries from the send channel to the WebSocket.
-func (c *logClient) writePump() {
+// writePump writes log entries from the send channel to the WebSocket
+// and periodically pings the client. A ping that is not answered with a
+// pong within pongWait closes the connection.
+func (c *logClient) writePump(ctx context.Context) {
 	ticker := time.NewTicker(pingPeriod)
-	defer func() {
-		ticker.Stop()
-		c.conn.Close()
-	}()
+	defer ticker.Stop()
 
 	for {
 		select {
+		case <-ctx.Done():
+			return
 		case entry, ok := <-c.send:
-			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if !ok {
-				c.conn.WriteMessage(websocket.CloseMessage, nil)
+				c.conn.Close(websocket.StatusNormalClosure, "")
 				return
 			}
-			data, err := json.Marshal(entry)
+			writeCtx, cancel := context.WithTimeout(ctx, writeWait)
+			err := wsjson.Write(writeCtx, c.conn, entry)
+			cancel()
 			if err != nil {
-				continue
-			}
-			if err := c.conn.WriteMessage(websocket.TextMessage, data); err != nil {
+				c.conn.CloseNow()
 				return
 			}
 		case <-ticker.C:
-			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
-			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+			pingCtx, cancel := context.WithTimeout(ctx, pongWait)
+			err := c.conn.Ping(pingCtx)
+			cancel()
+			if err != nil {
+				c.conn.Close(websocket.StatusPolicyViolation, "ping timeout")
 				return
 			}
 		}
@@ -373,23 +381,20 @@ func (c *logClient) writePump() {
 }
 
 // readPump reads from the WebSocket to detect client disconnection.
-// It discards all incoming messages.
-func (c *logClient) readPump(h *logHub) {
-	defer func() {
-		h.unregister(c)
-		c.conn.Close()
-	}()
-
-	c.conn.SetReadLimit(512)
-	c.conn.SetReadDeadline(time.Now().Add(pongWait))
-	c.conn.SetPongHandler(func(string) error {
-		c.conn.SetReadDeadline(time.Now().Add(pongWait))
-		return nil
-	})
+// It discards all incoming messages. Reading is also required for the
+// library to process control frames such as pongs and close frames.
+func (c *logClient) readPump(ctx context.Context, h *logHub) {
+	defer h.unregister(c)
 
 	for {
-		if _, _, err := c.conn.ReadMessage(); err != nil {
-			break
+		if _, _, err := c.conn.Read(ctx); err != nil {
+			status := websocket.CloseStatus(err)
+			if status == -1 && !errors.Is(err, context.Canceled) {
+				c.conn.Close(websocket.StatusPolicyViolation, "read error")
+			} else {
+				c.conn.CloseNow()
+			}
+			return
 		}
 	}
 }

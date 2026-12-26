@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -9,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/coder/websocket"
 	"github.com/nats-io/nats.go"
 
 	"github.com/gogrlx/grlx/v2/internal/cook"
@@ -232,11 +233,13 @@ func TestWebSocketLogStream(t *testing.T) {
 	defer server.Close()
 
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
-	ws, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, wsURL, nil)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
-	defer ws.Close()
+	defer ws.Close(websocket.StatusNormalClosure, "")
 
 	// Wait for client to be registered
 	time.Sleep(50 * time.Millisecond)
@@ -250,8 +253,9 @@ func TestWebSocketLogStream(t *testing.T) {
 	}
 	h.broadcast(entry)
 
-	ws.SetReadDeadline(time.Now().Add(2 * time.Second))
-	_, data, err := ws.ReadMessage()
+	readCtx, readCancel := context.WithTimeout(ctx, 2*time.Second)
+	defer readCancel()
+	_, data, err := ws.Read(readCtx)
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -273,11 +277,13 @@ func TestWebSocketLevelFilter(t *testing.T) {
 	defer server.Close()
 
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "?level=warn"
-	ws, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, wsURL, nil)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
-	defer ws.Close()
+	defer ws.Close(websocket.StatusNormalClosure, "")
 
 	time.Sleep(50 * time.Millisecond)
 
@@ -297,8 +303,9 @@ func TestWebSocketLevelFilter(t *testing.T) {
 		Message:   "error msg",
 	})
 
-	ws.SetReadDeadline(time.Now().Add(2 * time.Second))
-	_, data, err := ws.ReadMessage()
+	readCtx, readCancel := context.WithTimeout(ctx, 2*time.Second)
+	defer readCancel()
+	_, data, err := ws.Read(readCtx)
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
@@ -320,11 +327,13 @@ func TestWebSocketSourceFilter(t *testing.T) {
 	defer server.Close()
 
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "?source=farmer"
-	ws, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, wsURL, nil)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
-	defer ws.Close()
+	defer ws.Close(websocket.StatusNormalClosure, "")
 
 	time.Sleep(50 * time.Millisecond)
 
@@ -344,8 +353,9 @@ func TestWebSocketSourceFilter(t *testing.T) {
 		Message:   "farmer msg",
 	})
 
-	ws.SetReadDeadline(time.Now().Add(2 * time.Second))
-	_, data, err := ws.ReadMessage()
+	readCtx, readCancel := context.WithTimeout(ctx, 2*time.Second)
+	defer readCancel()
+	_, data, err := ws.Read(readCtx)
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
