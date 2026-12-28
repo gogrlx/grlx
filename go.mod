@@ -15,7 +15,7 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/djherbis/atime v1.1.0
 	github.com/fatih/color v1.19.0
-	github.com/gogrlx/snack v0.4.5
+	github.com/gogrlx/snack v0.4.6
 	github.com/google/uuid v1.6.0
 	github.com/nats-io/nats-server/v2 v2.15.4
 	github.com/nats-io/nats.go v1.56.0
